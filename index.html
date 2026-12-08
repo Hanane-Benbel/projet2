@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestion des tâches</title>
+  <style>
+    :root { --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --accent:#2563eb; --danger:#dc2626; --border:#e5e7eb; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#0f172a; --card:#1e293b; --text:#e5e7eb; --muted:#94a3b8; --border:#334155; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    h1 { margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    form { display:flex; gap:8px; }
+    input[type=text] { flex:1; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:transparent; color:inherit; font-size:1rem; }
+    button { padding:10px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:.95rem; cursor:pointer; }
+    button.ghost { background:transparent; color:var(--muted); border:1px solid var(--border); padding:6px 10px; }
+    button.ghost.active { color:var(--accent); border-color:var(--accent); }
+    button.danger { color:var(--danger); }
+    .error { color:var(--danger); margin:8px 0 0; min-height:1.2em; font-size:.9rem; }
+    .bar { display:flex; justify-content:space-between; align-items:center; margin:12px 0 8px; color:var(--muted); font-size:.9rem; gap:8px; flex-wrap:wrap; }
+    .filters { display:flex; gap:6px; }
+    ul { list-style:none; margin:0; padding:0; }
+    li { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
+    li.done .title { text-decoration: line-through; color: var(--muted); }
+    .title { flex:1; word-break: break-word; }
+    li input[type=text] { padding:6px 8px; }
+    .empty { text-align:center; color:var(--muted); padding:24px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Gestion des tâches</h1>
+  <p class="sub">Application Flask déployée automatiquement par un pipeline Jenkins et Docker.</p>
+
+  <div class="card">
+    <form id="add-form">
+      <input type="text" id="new-title" placeholder="Nouvelle tâche…" maxlength="120" autocomplete="off">
+      <button type="submit">Ajouter</button>
+    </form>
+    <p class="error" id="error"></p>
+
+    <div class="bar">
+      <span id="counter"></span>
+      <div class="filters">
+        <button class="ghost active" data-filter="all">Toutes</button>
+        <button class="ghost" data-filter="todo">À faire</button>
+        <button class="ghost" data-filter="done">Terminées</button>
+      </div>
+    </div>
+
+    <ul id="list"></ul>
+  </div>
+</main>
+
+<script>
+  var API = "/api/tasks";
+  var tasks = [];
+  var filter = "all";
+  var editingId = null;
+
+  function $(s) { return document.querySelector(s); }
+  function showError(msg) { $("#error").textContent = msg || ""; }
+
+  async function request(url, options) {
+    var opts = Object.assign({ headers: { "Content-Type": "application/json" } }, options || {});
+    var res = await fetch(url, opts);
+    if (!res.ok) {
+      var msg = "Erreur " + res.status;
+      try { msg = (await res.json()).error || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
+  async function load() {
+    try { tasks = await request(API); showError(""); }
+    catch (e) { showError(e.message); }
+    render();
+  }
+
+  async function act(fn) {
+    try { await fn(); showError(""); }
+    catch (e) { showError(e.message); }
+    await load();
+  }
+
+  function button(label, cls, onClick) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function render() {
+    var list = $("#list");
+    list.innerHTML = "";
+
+    var remaining = tasks.filter(function (t) { return !t.done; }).length;
+    $("#counter").textContent = remaining + " à faire sur " + tasks.length;
+
+    var shown = tasks.filter(function (t) {
+      return filter === "all" || (filter === "done" ? t.done : !t.done);
+    });
+
+    if (shown.length === 0) {
+      var empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "Aucune tâche à afficher.";
+      list.appendChild(empty);
+      return;
+    }
+
+    shown.forEach(function (t) {
+      var li = document.createElement("li");
+      if (t.done) li.className = "done";
+
+      var check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = t.done;
+      check.addEventListener("change", function () {
+        act(function () { return request(API + "/" + t.id, { method: "PUT", body: JSON.stringify({ done: check.checked }) }); });
+      });
+      li.appendChild(check);
+
+      if (editingId === t.id) {
+        var input = document.createElement("input");
+        input.type = "text";
+        input.className = "title";
+        input.value = t.title;
+        input.maxLength = 120;
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") { editingId = null; render(); }
+          if (e.key === "Enter") {
+            var value = input.value;
+            editingId = null;
+            act(function () { return request(API + "/" + t.id, { method: "PUT", body: JSON.stringify({ title: value }) }); });
+          }
+        });
+        li.appendChild(input);
+        setTimeout(function () { input.focus(); }, 0);
+      } else {
+        var title = document.createElement("span");
+        title.className = "title";
+        title.textContent = t.title;
+        li.appendChild(title);
+        li.appendChild(button("Modifier", "ghost", function () { editingId = t.id; render(); }));
+      }
+
+      li.appendChild(button("Supprimer", "ghost danger", function () {
+        act(function () { return request(API + "/" + t.id, { method: "DELETE" }); });
+      }));
+      list.appendChild(li);
+    });
+  }
+
+  $("#add-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = $("#new-title");
+    var value = input.value;
+    input.value = "";
+    act(function () { return request(API, { method: "POST", body: JSON.stringify({ title: value }) }); });
+  });
+
+  document.querySelectorAll(".filters button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      filter = b.dataset.filter;
+      document.querySelectorAll(".filters button").forEach(function (x) { x.classList.toggle("active", x === b); });
+      render();
+    });
+  });
+
+  load();
+</script>
+</body>
+</html>
