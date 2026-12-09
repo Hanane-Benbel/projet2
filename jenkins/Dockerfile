@@ -1,4 +1,5 @@
-# Jenkins avec Docker CLI, Python 3 et curl
+# l'image officielle plus Docker CLI, Python 3 et curl.
+# Sans eux, Jenkins ne pourrait ni lancer les tests ni utiliser Docker.
 FROM jenkins/jenkins:lts-jdk17
 USER root
 RUN apt-get update && \

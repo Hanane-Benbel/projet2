@@ -69,7 +69,7 @@ pipeline {
                 '''
             }
         }
-
+    //Ici, on passe de l'image Docker au conteneur Docker.
         stage('7. Deployer le conteneur') {
             steps {
                 sh '''
@@ -78,7 +78,7 @@ pipeline {
                 '''
             }
         }
-
+    //Parce que le fait qu'un conteneur soit démarré ne signifie pas forcément que l'application fonctionne correctement.
         stage('8. Verification automatique') {
             steps {
                 sh '''
